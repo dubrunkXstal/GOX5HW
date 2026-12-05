@@ -10,6 +10,8 @@ import (
 	"strconv"
 
 	"example.com/order-service/internal/order"
+	"github.com/go-chi/chi/v5/middleware"
+
 	"github.com/go-chi/chi/v5"
 )
 
@@ -46,8 +48,9 @@ func (h *Handler) createOrder(w http.ResponseWriter, r *http.Request) {
 func NewRouter(service OrderService, logger *slog.Logger) http.Handler {
 	h := &Handler{service: service, logger: logger}
 	router := chi.NewRouter()
-	router.Use(recoveryMiddleware(logger))
+	router.Use(middleware.RequestID)
 	router.Use(requestLoggingMiddleware(logger))
+	router.Use(recoveryMiddleware(logger))
 
 	router.Get("/health", h.health)
 	router.Route("/api/v1/orders", func(r chi.Router) {
