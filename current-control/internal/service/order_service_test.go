@@ -163,4 +163,8 @@ func TestHistory(t *testing.T) {
 		require.False(t, entry.ChangedAt.Before(previous))
 		previous = entry.ChangedAt
 	}
+
+	history, err = svc.History(ctx, 99)
+	require.ErrorIs(t, err, order.ErrOrderNotFound)
+	require.Nil(t, history)
 }
