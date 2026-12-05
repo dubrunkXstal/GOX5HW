@@ -10,11 +10,10 @@ test:
 	go test ./...
 
 cover:
-	go test ./... -coverprofile=coverage.out
-	go tool cover -func=coverage.out
+	go test ./internal/service -cover
 
 fmt:
-	gofmt -w .
+	gofmt -l .
 
 vet:
 	go vet ./...
