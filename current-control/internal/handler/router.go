@@ -9,6 +9,9 @@ import (
 	"net/http"
 	"strconv"
 
+	_ "example.com/order-service/docs"
+	httpSwagger "github.com/swaggo/http-swagger/v2"
+
 	"example.com/order-service/internal/order"
 	"github.com/go-chi/chi/v5/middleware"
 
@@ -28,6 +31,16 @@ type Handler struct {
 	logger  *slog.Logger
 }
 
+// @Summary Create an order
+// @Description Provide at least one item with a nonempty name, positive quantity, and positive price in minor currency units. The new order starts in status new.
+// @Tags orders
+// @Accept json
+// @Produce json
+// @Param order body order.CreateOrderInput true "Order items"
+// @Success 201 {object} order.Order
+// @Failure 400 {object} errorResponse "Malformed JSON or invalid order items"
+// @Failure 500 {object} errorResponse "Internal server error"
+// @Router /api/v1/orders [post]
 func (h *Handler) createOrder(w http.ResponseWriter, r *http.Request) {
 	var input order.CreateOrderInput
 
@@ -53,6 +66,8 @@ func NewRouter(service OrderService, logger *slog.Logger) http.Handler {
 	router.Use(recoveryMiddleware(logger))
 
 	router.Get("/health", h.health)
+	router.Get("/swagger/*", httpSwagger.WrapHandler)
+
 	router.Route("/api/v1/orders", func(r chi.Router) {
 		r.Post("/", h.createOrder)
 		r.Get("/", h.listOrders)
@@ -64,10 +79,21 @@ func NewRouter(service OrderService, logger *slog.Logger) http.Handler {
 	return router
 }
 
+// @Summary Check service health
+// @Tags health
+// @Produce json
+// @Success 200 {object} map[string]string "Service status: ok"
+// @Router /health [get]
 func (h *Handler) health(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
+// @Summary List orders in creation order
+// @Tags orders
+// @Produce json
+// @Success 200 {array} order.Order
+// @Failure 500 {object} errorResponse "Internal server error"
+// @Router /api/v1/orders [get]
 func (h *Handler) listOrders(w http.ResponseWriter, r *http.Request) {
 	orders, err := h.service.List(r.Context())
 	if err != nil {
@@ -77,6 +103,15 @@ func (h *Handler) listOrders(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, orders)
 }
 
+// @Summary Get an order by ID
+// @Tags orders
+// @Produce json
+// @Param id path int64 true "Order ID" minimum(1)
+// @Success 200 {object} order.Order
+// @Failure 400 {object} errorResponse "Invalid order ID"
+// @Failure 404 {object} errorResponse "Order not found"
+// @Failure 500 {object} errorResponse "Internal server error"
+// @Router /api/v1/orders/{id} [get]
 func (h *Handler) getOrder(w http.ResponseWriter, r *http.Request) {
 	id, ok := readOrderID(w, r)
 	if !ok {
@@ -90,6 +125,19 @@ func (h *Handler) getOrder(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, value)
 }
 
+// @Summary Change an order's status
+// @Description A new order can move to processing or cancelled. A processing order can move to completed or cancelled. Completed and cancelled orders are final.
+// @Tags orders
+// @Accept json
+// @Produce json
+// @Param id path int64 true "Order ID" minimum(1)
+// @Param input body order.UpdateStatusInput true "Requested status"
+// @Success 200 {object} order.Order
+// @Failure 400 {object} errorResponse "Invalid order ID, malformed JSON, or unknown status"
+// @Failure 404 {object} errorResponse "Order not found"
+// @Failure 409 {object} errorResponse "Status transition is not allowed"
+// @Failure 500 {object} errorResponse "Internal server error"
+// @Router /api/v1/orders/{id}/status [patch]
 func (h *Handler) updateStatus(w http.ResponseWriter, r *http.Request) {
 	id, ok := readOrderID(w, r)
 	if !ok {
@@ -107,6 +155,15 @@ func (h *Handler) updateStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, updated)
 }
 
+// @Summary Get an order's status history in chronological order
+// @Tags orders
+// @Produce json
+// @Param id path int64 true "Order ID" minimum(1)
+// @Success 200 {array} order.StatusChange
+// @Failure 400 {object} errorResponse "Invalid order ID"
+// @Failure 404 {object} errorResponse "Order not found"
+// @Failure 500 {object} errorResponse "Internal server error"
+// @Router /api/v1/orders/{id}/history [get]
 func (h *Handler) history(w http.ResponseWriter, r *http.Request) {
 	id, ok := readOrderID(w, r)
 	if !ok {
