@@ -28,7 +28,6 @@ type OrderService interface {
 
 type Handler struct {
 	service OrderService
-	logger  *slog.Logger
 }
 
 // @Summary Create an order
@@ -59,7 +58,7 @@ func (h *Handler) createOrder(w http.ResponseWriter, r *http.Request) {
 }
 
 func NewRouter(service OrderService, logger *slog.Logger) http.Handler {
-	h := &Handler{service: service, logger: logger}
+	h := &Handler{service: service}
 	router := chi.NewRouter()
 	router.Use(middleware.RequestID)
 	router.Use(requestLoggingMiddleware(logger))
@@ -180,7 +179,7 @@ func (h *Handler) history(w http.ResponseWriter, r *http.Request) {
 func readOrderID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 	if err != nil || id <= 0 {
-		writeJSON(w, http.StatusBadRequest, errorResponse{"invalid order ID", "INVALID_ORDER_ID"})
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "invalid order ID", Code: "INVALID_ORDER_ID"})
 		return 0, false
 	}
 	return id, true
@@ -189,7 +188,7 @@ func readOrderID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 func decodeBody(w http.ResponseWriter, r *http.Request, dst any) bool {
 	dec := json.NewDecoder(r.Body)
 	if dec.Decode(dst) != nil || dec.Decode(&json.RawMessage{}) != io.EOF {
-		writeJSON(w, http.StatusBadRequest, errorResponse{"invalid JSON body", "INVALID_JSON"})
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "invalid JSON body", Code: "INVALID_JSON"})
 		return false
 	}
 	return true
@@ -198,15 +197,15 @@ func decodeBody(w http.ResponseWriter, r *http.Request, dst any) bool {
 func writeServiceError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, order.ErrInvalidOrder):
-		writeJSON(w, http.StatusBadRequest, errorResponse{"invalid order", "INVALID_ORDER"})
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "invalid order", Code: "INVALID_ORDER"})
 	case errors.Is(err, order.ErrInvalidStatus):
-		writeJSON(w, http.StatusBadRequest, errorResponse{"invalid status", "INVALID_STATUS"})
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "invalid status", Code: "INVALID_STATUS"})
 	case errors.Is(err, order.ErrOrderNotFound):
-		writeJSON(w, http.StatusNotFound, errorResponse{"order not found", "ORDER_NOT_FOUND"})
+		writeJSON(w, http.StatusNotFound, errorResponse{Error: "order not found", Code: "ORDER_NOT_FOUND"})
 	case errors.Is(err, order.ErrInvalidStatusTransition):
-		writeJSON(w, http.StatusConflict, errorResponse{"status transition is not allowed", "INVALID_STATUS_TRANSITION"})
+		writeJSON(w, http.StatusConflict, errorResponse{Error: "status transition is not allowed", Code: "INVALID_STATUS_TRANSITION"})
 	default:
-		writeJSON(w, http.StatusInternalServerError, errorResponse{"internal server error", "INTERNAL_ERROR"})
+		writeJSON(w, http.StatusInternalServerError, errorResponse{Error: "internal server error", Code: "INTERNAL_ERROR"})
 	}
 }
 

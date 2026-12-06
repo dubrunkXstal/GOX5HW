@@ -13,6 +13,7 @@ func requestLoggingMiddleware(logger *slog.Logger) func(http.Handler) http.Handl
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
 			ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
+			ww.Header().Set("X-Request-ID", middleware.GetReqID(r.Context()))
 
 			next.ServeHTTP(ww, r)
 

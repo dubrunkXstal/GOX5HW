@@ -28,10 +28,10 @@ func (r *OrderRepository) Create(_ context.Context, value order.Order) (order.Or
 	value.ID = r.nextID
 	r.nextID++
 
-	copy := cloneOrder(value)
+	copied := cloneOrder(value)
 
-	r.items = append(r.items, copy)
-	return value, nil
+	r.items = append(r.items, copied)
+	return copied, nil
 }
 
 func (r *OrderRepository) GetByID(_ context.Context, id int64) (order.Order, error) {
@@ -40,9 +40,9 @@ func (r *OrderRepository) GetByID(_ context.Context, id int64) (order.Order, err
 
 	for _, item := range r.items {
 		if item.ID == id {
-			copy := cloneOrder(item)
+			copied := cloneOrder(item)
 
-			return copy, nil
+			return copied, nil
 		}
 	}
 	return order.Order{}, order.ErrOrderNotFound
@@ -68,11 +68,23 @@ func (r *OrderRepository) Update(_ context.Context, value order.Order) (order.Or
 	for i, item := range r.items {
 		if item.ID == value.ID {
 			r.items[i] = cloneOrder(value)
-			return value, nil
+			return r.items[i], nil
 		}
 	}
 
 	return order.Order{}, order.ErrOrderNotFound
+}
+
+func (r *OrderRepository) History(_ context.Context, id int64) ([]order.StatusChange, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	for _, item := range r.items {
+		if item.ID == id {
+			return slices.Clone(item.History), nil
+		}
+	}
+	return nil, order.ErrOrderNotFound
 }
 
 func cloneOrder(value order.Order) order.Order {

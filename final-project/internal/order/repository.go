@@ -9,4 +9,5 @@ type Repository interface {
 	GetByID(ctx context.Context, id int64) (Order, error)
 	List(ctx context.Context) ([]Order, error)
 	Update(ctx context.Context, value Order) (Order, error)
+	History(_ context.Context, id int64) ([]StatusChange, error)
 }

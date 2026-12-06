@@ -42,6 +42,14 @@ func (f *fakeRepository) Update(_ context.Context, value order.Order) (order.Ord
 	return value, nil
 }
 
+func (f *fakeRepository) History(_ context.Context, id int64) ([]order.StatusChange, error) {
+	if f.stored.ID == id {
+		return f.stored.History, nil
+	}
+
+	return nil, order.ErrOrderNotFound
+}
+
 func TestCreateOrder(t *testing.T) {
 	repo := &fakeRepository{}
 	svc := service.NewOrderService(repo)
