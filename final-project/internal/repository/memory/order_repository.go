@@ -28,10 +28,8 @@ func (r *OrderRepository) Create(_ context.Context, value order.Order) (order.Or
 	value.ID = r.nextID
 	r.nextID++
 
-	copied := cloneOrder(value)
-
-	r.items = append(r.items, copied)
-	return copied, nil
+	r.items = append(r.items, cloneOrder(value))
+	return cloneOrder(value), nil
 }
 
 func (r *OrderRepository) GetByID(_ context.Context, id int64) (order.Order, error) {
@@ -40,9 +38,7 @@ func (r *OrderRepository) GetByID(_ context.Context, id int64) (order.Order, err
 
 	for _, item := range r.items {
 		if item.ID == id {
-			copied := cloneOrder(item)
-
-			return copied, nil
+			return cloneOrder(item), nil
 		}
 	}
 	return order.Order{}, order.ErrOrderNotFound
