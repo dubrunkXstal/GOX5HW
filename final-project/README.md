@@ -2,7 +2,14 @@
 
 REST API создаёт заказы, рассчитывает их стоимость и ведёт историю статусов. Заказы, позиции и история хранятся в PostgreSQL и сохраняются после перезапуска приложения.
 
-## Быстрый старт: Docker Compose
+## Быстрый старт:
+
+```sh
+git clone https://github.com/dubrunkXstal/GOX5HW.git
+cd GOX5HW/final-project
+```
+
+### Docker Compose
 
 Из каталога `final-project/` можно запустить весь сервис одной командой. Нужен только Docker с Compose v2 или новее; Go и `migrate` на хосте устанавливать не нужно.
 
@@ -16,9 +23,9 @@ docker compose ps -a
 
 База доступна контейнерам по `db:5432`, но её порт не публикуется на хосте. Это отдельная база в именованном томе Compose, а не база запущенного вручную сервера. Для диагностики: `docker compose logs db migrate api`. Для проверки сохранения заказа перезапустите только API (`docker compose restart api`). Команда `docker compose down` останавливает стек и сохраняет том; **`docker compose down -v` удаляет данные**.
 
-## Альтернатива: запуск Go-сервиса на хосте
+### Альтернатива: запуск Go-сервиса на хосте
 
-### Зависимости:
+#### Зависимости:
 
 - Git
 - Go 1.23.0 или новее
@@ -32,8 +39,6 @@ docker compose ps -a
 **1. Клонируйте репозиторий и загрузите настройки.** Все команды проекта выполняются из `final-project/`, где лежит `go.mod`.
 
 ```sh
-git clone https://github.com/dubrunkXstal/GOX5HW.git
-cd GOX5HW/final-project
 cp .env.example .env
 set -a
 . ./.env
