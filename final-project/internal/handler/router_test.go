@@ -1,7 +1,9 @@
 package handler_test
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -12,6 +14,7 @@ import (
 	"time"
 
 	"example.com/order-service/internal/handler"
+	"example.com/order-service/internal/order"
 	"example.com/order-service/internal/repository/memory"
 	"example.com/order-service/internal/service"
 	"github.com/stretchr/testify/require"
@@ -104,12 +107,27 @@ func checkUpdatedHistory(t *testing.T, body string, createdAt time.Time) {
 	require.False(t, entries[1].ChangedAt.Before(entries[0].ChangedAt))
 }
 
+type failingListService struct{ handler.OrderService }
+
+func (failingListService) List(context.Context) ([]order.Order, error) {
+	return nil, errors.New("private storage failure")
+}
+
+func TestListInternalError(t *testing.T) {
+	router := handler.NewRouter(failingListService{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	body := requestJSON(t, router, http.MethodGet, ordersPath, "", http.StatusInternalServerError)
+	require.JSONEq(t, `{"error":"internal server error","code":"INTERNAL_ERROR"}`, body)
+}
+
 func TestOrderErrors(t *testing.T) {
 	cases := []struct {
 		name, method, suffix, body string
 		status                     int
 		code, message              string
 	}{
+		{"invalid patch ID", "PATCH", "/0/status", `{"status":"processing"}`, 400, "INVALID_ORDER_ID", "invalid order ID"},
+		{"invalid history ID", "GET", "/-1/history", "", 400, "INVALID_ORDER_ID", "invalid order ID"},
+		{"extra JSON value", "POST", "", `{"items":[]} {}`, 400, "INVALID_JSON", "invalid JSON body"},
 		{"malformed create", "POST", "", `{`, 400, "INVALID_JSON", "invalid JSON body"},
 		{"empty order", "POST", "", `{"items":[]}`, 400, "INVALID_ORDER", "invalid order"},
 		{"invalid item", "POST", "", `{"items":[{"name":"Tea","quantity":0,"price":10}]}`, 400, "INVALID_ORDER", "invalid order"},
