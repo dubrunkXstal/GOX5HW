@@ -90,6 +90,34 @@ func TestCreatePersistsOrder(t *testing.T) {
 	require.True(t, want.CreatedAt.Equal(history[0].ChangedAt))
 }
 
+func TestListGroupsItemsByOrder(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	repo := postgres.NewOrderRepository(testPool(t, ctx))
+	got, err := repo.List(ctx)
+	require.NoError(t, err)
+	require.Equal(t, []order.Order{}, got)
+
+	first, err := repo.Create(ctx, sampleOrder())
+	require.NoError(t, err)
+	coffee := sampleOrder()
+	coffee.Items = []order.Item{{Name: "Coffee", Quantity: 3, Price: 90}}
+	coffee.TotalPrice = 270
+	second, err := repo.Create(ctx, coffee)
+	require.NoError(t, err)
+
+	got, err = repo.List(ctx)
+	require.NoError(t, err)
+	require.Len(t, got, 2)
+	for i, want := range []order.Order{first, second} {
+		require.Equal(t, want.ID, got[i].ID)
+		require.Equal(t, want.Items, got[i].Items)
+		require.Equal(t, want.TotalPrice, got[i].TotalPrice)
+		require.Equal(t, want.Status, got[i].Status)
+		require.True(t, want.CreatedAt.Equal(got[i].CreatedAt))
+	}
+}
+
 func TestConcurrentTerminalTransitions(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
