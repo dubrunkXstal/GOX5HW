@@ -1,12 +1,14 @@
 package main
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"os"
+	"time"
 
 	"example.com/order-service/internal/handler"
-	"example.com/order-service/internal/repository/memory"
+	"example.com/order-service/internal/repository/postgres"
 	"example.com/order-service/internal/service"
 )
 
@@ -16,7 +18,24 @@ import (
 // @BasePath /
 func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
-	repository := memory.NewOrderRepository()
+
+	databaseURL := os.Getenv("DATABASE_URL")
+	if databaseURL == "" {
+		logger.Error("DATABASE_URL is required")
+		os.Exit(1)
+	}
+
+	startupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	pool, err := postgres.OpenPool(startupCtx, databaseURL)
+	cancel()
+
+	if err != nil {
+		logger.Error("could not connect to PostgreSQL")
+		os.Exit(1)
+	}
+	defer pool.Close()
+
+	repository := postgres.NewOrderRepository(pool)
 	orderService := service.NewOrderService(repository)
 	router := handler.NewRouter(orderService, logger)
 
