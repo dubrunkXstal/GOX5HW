@@ -1,186 +1,137 @@
-# Текущий контроль № 1: backend-сервис заказов
+# Сервис заказов на Go и PostgreSQL
 
-## Сервис заказов
-
-Рабочий прототип backend-сервиса заказов: предметная модель и бизнес-логика, HTTP REST API, документация, модульные тесты.
+REST API создаёт заказы, рассчитывает их стоимость и ведёт историю статусов. Заказы, позиции и история хранятся в PostgreSQL и сохраняются после перезапуска приложения.
 
 ## Быстрый старт
 
-Запуск командой: 
+### Зависимости:
 
-```bash
+- Git
+- Go 1.23.0 или новее
+- Docker с запущенным движком
+- `make`
+- `curl`
+- [CLI golang-migrate](https://github.com/golang-migrate/migrate/tree/master/cmd/migrate) с поддержкой PostgreSQL (на macOS: `brew install golang-migrate`).
+
+Команды рассчитаны на Bash/Zsh. Для примеров ниже нужны свободные порты `5433` и `8080`.
+
+**1. Клонируйте репозиторий и загрузите настройки.** Все команды проекта выполняются из `final-project/`, где лежит `go.mod`.
+
+```sh
+git clone https://github.com/dubrunkXstal/GOX5HW.git
+cd GOX5HW/final-project
+cp .env.example .env
+set -a
+. ./.env
+set +a
+```
+
+Приложение не читает `.env` автоматически. В новом терминале повторите последние три строки из каталога `final-project/`. Не добавляйте `.env` с реальными паролями в Git.
+
+| Переменная | Назначение |
+|---|---|
+| `DATABASE_URL` | Обязательная строка подключения приложения и миграций (в примере — `orders_dev`). |
+| `TEST_DATABASE_URL` | Отдельная база интеграционных тестов (`orders_test`). Без переменной эти тесты пропускаются. |
+| `HTTP_ADDR` | Адрес HTTP-сервера. В примере `127.0.0.1:8080`; без переменной приложение слушает `:8080`. |
+
+**2. Поднимите PostgreSQL 16.** При первом запуске образ создаст пользователя `orders` и базу `orders_dev`. Пароль ниже — только для локального примера.
+
+```sh
+docker run -d --name orders-pg-dev \
+  -e POSTGRES_USER=orders -e POSTGRES_PASSWORD=local_only -e POSTGRES_DB=orders_dev \
+  -p 127.0.0.1:5433:5432 -v orders-pg-data:/var/lib/postgresql/data postgres:16
+```
+
+Дождитесь готовности сервера, затем **один раз** создайте тестовую базу:
+
+```sh
+until docker exec orders-pg-dev pg_isready -h 127.0.0.1 -U orders -d orders_dev; do sleep 1; done
+docker exec orders-pg-dev createdb -U orders orders_test
+```
+
+Для уже настроенного, но остановленного контейнера достаточно `docker start orders-pg-dev`; создавать контейнер и базы заново не нужно.
+
+**3. Примените миграции и запустите API.** Приложение проверяет подключение к базе при старте, но не создаёт таблицы само.
+
+```sh
+migrate -path ./migrations -database "$DATABASE_URL" up
 make run
 ```
 
-Дефолтный адресс: `http://localhost:8080` (меняется парметром `HTTP_ADDR`)
+В другом терминале: `curl -fsS http://localhost:8080/health` → `{"status":"ok"}`. [Swagger UI](http://localhost:8080/swagger/index.html) доступен без установки генератора. Повторный запуск `migrate ... up` без новых миграций вернёт `no change`. Для проверки версии замените `up` на `version`. Откат `down 1` для первой миграции **удаляет таблицы и данные**: проверяйте его только на одноразовой базе.
 
-Проверка `health`:
+## Проверка сохранения заказа
 
-```bash
-curl -i http://localhost:8080/health
+Во втором терминале создайте заказ. Ожидается `201 Created`, `status: new`, `total_price: 250` и сгенерированный `id`:
+
+```sh
+base=http://localhost:8080/api/v1/orders
+curl -i "$base" -H 'Content-Type: application/json' \
+  -d '{"items":[{"name":"Tea","quantity":2,"price":100},{"name":"Milk","quantity":1,"price":50}]}'
 ```
 
-Ожидаемый вывод:
+Введите **ID из ответа**:
 
-```text
-HTTP/1.1 200 OK
-Content-Type: application/json
-Date: Sat, 05 Dec 2026 06:36:00 GMT
-Content-Length: 16
-
-{"status":"ok"}
+```sh
+printf 'ID заказа: '; read -r id
+curl -i -X PATCH "$base/$id/status" -H 'Content-Type: application/json' -d '{"status":"processing"}'
 ```
 
-## API, Swagger
+В первом терминале остановите **только Go-сервис** (`Ctrl-C`) и снова выполните `make run`. Во втором проверьте:
 
-Ссылка на Swagger после запуска приложения: [http://localhost:8080/swagger/index.html](http://localhost:8080/swagger/index.html)
+```sh
+curl -fsS "$base/$id"
+curl -fsS "$base/$id/history"
+```
 
-| Метод | Путь | Назначение | Успешный ответ |
-|---|---|---|---|
-| `GET` | `/health` | Проверить доступность сервиса | `200 OK` |
-| `POST` | `/api/v1/orders` | Создать заказ | `201 Created` |
-| `GET` | `/api/v1/orders` | Получить список заказов | `200 OK` |
-| `GET` | `/api/v1/orders/{id}` | Получить заказ по ID | `200 OK` |
-| `PATCH` | `/api/v1/orders/{id}/status` | Изменить статус заказа | `200 OK` |
-| `GET` | `/api/v1/orders/{id}/history` | Получить историю статусов заказа | `200 OK` |
+Заказ должен сохранить обе позиции в исходном порядке и статус `processing`. В истории должны остаться две записи: `new`, затем `processing`.
 
-## Бизнес-логика
+## API и бизнес-правила
 
-### Модель данных
+| Метод | Путь | Результат |
+|---|---|---|
+| `GET` | `/health` | `200` — сервис отвечает |
+| `POST` | `/api/v1/orders` | `201` — созданный заказ |
+| `GET` | `/api/v1/orders` | `200` — список заказов (`[]`, если заказов нет) |
+| `GET` | `/api/v1/orders/{id}` | `200` — один заказ |
+| `PATCH` | `/api/v1/orders/{id}/status` | `200` — обновлённый заказ |
+| `GET` | `/api/v1/orders/{id}/history` | `200` — история статусов по порядку |
 
-Позиция заказа
+Заказ содержит хотя бы одну позицию. Имя товара непустое, количество и цена положительные. Цены хранятся целыми числами в минимальных денежных единицах; итог — сумма `price × quantity`. Новый заказ получает статус `new`. Из `new` можно перейти в `processing` или `cancelled`; из `processing` — в `completed` или `cancelled`. Оба конечных статуса неизменяемы.
+
+Неверный JSON, ID или неизвестный статус дают `400`; отсутствующий заказ — `404`; недопустимый переход — `409`; внутренняя ошибка — `500`. Например:
 
 ```json
-{
-  "name": "Keyboard",
-  "quantity": 1,
-  "price": 500000
-}
-```
-
-`price` хранится целым числом в минимальных денежных единицах, например в копейках.
-
-### Заказ
-
-Заказ содержит:
-
-- уникальный идентификатор;
-- непустой список позиций;
-- рассчитанную итоговую стоимость;
-- текущий статус;
-- дату создания;
-- историю статусов.
-
-Итоговая стоимость рассчитывается как сумма `price × quantity` по всем позициям.
-
-### Статусы и переходы
-
-Допустимые статусы:
-
-- `new`;
-- `processing`;
-- `completed`;
-- `cancelled`.
-
-Новый заказ автоматически получает статус `new`. Допустимы только переходы:
-
-- `new → processing`;
-- `new → cancelled`;
-- `processing → completed`;
-- `processing → cancelled`.
-
-Статусы `completed` и `cancelled` являются конечными.
-
-### Пример создания заказа:
-
-```json
-{
-  "items": [
-    {
-      "name": "Keyboard",
-      "quantity": 1,
-      "price": 500000
-    }
-  ]
-}
-```
-
-Пример изменения статуса:
-
-```json
-{
-  "status": "processing"
-}
-```
-
-### Ошибки и HTTP-коды
-
-| Ситуация | Код |
-|---|---:|
-| Некорректный JSON или невалидные данные | 400 Bad Request |
-| Заказ не найден | 404 Not Found |
-| Недопустимый переход статуса | 409 Conflict |
-| Неожиданная внутренняя ошибка | 500 Internal Server Error |
-
-Единый формат ответа:
-
-```json
-{
-  "error": "status transition is not allowed",
-  "code": "INVALID_STATUS_TRANSITION"
-}
+{"error":"status transition is not allowed","code":"INVALID_STATUS_TRANSITION"}
 ```
 
 ## Архитектура
 
-```text
-HTTP request → handler → service → repository → in-memory storage
+`HTTP → handler → service → repository → PostgreSQL`
+
+- `cmd/api` собирает зависимости, открывает пул `pgx` и обрабатывает `SIGINT`/`SIGTERM`: до 10 секунд на завершение HTTP-запросов, затем закрытие пула.
+- `internal/handler` отвечает за JSON, HTTP-коды и middleware. Заголовок ответа `X-Request-ID` позволяет найти запрос в структурированном логе.
+- `internal/service` проверяет бизнес-правила; `internal/order` описывает модель, ошибки и интерфейс репозитория.
+- `internal/repository/postgres` сохраняет заказ, позиции и историю в транзакции. При смене статуса строка заказа блокируется, а статус и запись истории меняются вместе. `internal/repository/memory` используется в тестах, а не для хранения данных запущенного сервиса.
+- `migrations/` содержит схему и откат
+- `docs/` — сгенерированный Swagger. После изменения аннотаций запустите `swag init -g cmd/api/main.go -o docs`
+
+## Тесты и CI
+
+```sh
+go test ./...
+go test -race ./...
+go vet ./...
+go build ./...
 ```
 
-- `handler` читает HTTP-запрос, валидирует его формат, вызывает сервис и преобразует результат в HTTP-ответ;
-- `service` содержит бизнес-правила и не зависит от конкретного хранилища;
-- `repository` хранит и возвращает данные;
-- зависимости передаются через конструкторы и интерфейсы.
+Тесты сервиса используют подмену репозитория, HTTP-тесты — `httptest`, интеграционные тесты — настоящий PostgreSQL. Чтобы убедиться, что последние **выполнились**, загрузите `.env` и запустите:
 
-Текущая структура:
-
-```text
-cmd/api/main.go
-internal/order/
-internal/service/
-internal/repository/memory/
-internal/handler/
-docs/
+```sh
+: "${TEST_DATABASE_URL:?Загрузите .env с адресом отдельной тестовой базы}"
+go test -v -count=1 ./internal/repository/postgres
 ```
 
-## Тесты и проверки
+Проверьте `PASS`, а не `SKIP`, рядом с именами тестов. База `orders_test` должна существовать; пользователю нужно право создавать схемы. Тесты сами создают отдельные схемы, применяют миграции и удаляют схемы после проверки. Они проверяют в том числе откат частичной записи и конкурирующие переходы статусов.
 
-Запустить тесты:
-
-```bash
-make test
-```
-
-Проверить покрытие (необходимо 80% покрытия в пакете internal/service):
-
-```bash
-make cover
-```
-
-Статический анализ кода:
-
-```bash
-make vet
-```
-
-Проверка сборки проекта:
-
-```bash
-make build
-```
-
-Все проверки вместе:
-
-```bash
-make check
-```
+`make cover` показывает покрытие `internal/service`. [GitHub Actions](../.github/workflows/final-project.yml) поднимает PostgreSQL 16 и запускает тесты с покрытием, проверку гонок, `vet` и сборку.
