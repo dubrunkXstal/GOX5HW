@@ -64,7 +64,7 @@ func (r *OrderRepository) Update(_ context.Context, value order.Order) (order.Or
 	for i, item := range r.items {
 		if item.ID == value.ID {
 			r.items[i] = cloneOrder(value)
-			return r.items[i], nil
+			return cloneOrder(value), nil
 		}
 	}
 
